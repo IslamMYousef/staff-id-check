@@ -57,6 +57,7 @@
   .focusring.show{opacity:1;animation:focuspulse .5s ease-out;}
   @keyframes focuspulse{0%{transform:scale(1.3);opacity:.3}50%{transform:scale(1);opacity:1}100%{transform:scale(.9);opacity:1}}
   canvas{display:none;}
+  .nameband.band-card.found{border:3px solid #2FBF71;}
 
   #result{display:none;}
   .statusbox{border-radius:16px;padding:22px 18px;text-align:center;margin-bottom:14px;}
@@ -345,8 +346,8 @@
     el("bandLegend").innerHTML =
       '<span><i style="background:#2dd4bf"></i>البطاقة</span>' +
       '<span><i style="background:#f2b705"></i>الاسم</span>' +
-      '<span><i style="background:#38bdf8"></i>العنوان (قريبًا)</span>' +
-      '<span><i style="background:#a78bfa"></i>الرقم القومي (قريبًا)</span>';
+      '<span><i style="background:#38bdf8"></i>العنوان</span>' +
+      '<span><i style="background:#a78bfa"></i>الرقم القومي</span>';
   }
   function getRegions(){
     // only the "name" band is actually used for OCR right now
@@ -429,6 +430,7 @@
       el("btnCapture").disabled = false;
       el("btnCapture").textContent = "التقاط وقراءة الاسم";
       drawNameBands();
+      ensureDigitWorker().catch(()=>{}); // تحميل بدري
     }catch(e){
       alert("مش قادر أفتح الكاميرا. تأكد من السماح بإذن الكاميرا للموقع.");
     }
@@ -591,6 +593,114 @@
     return worker;
   }
 
+  // موديل "ara" فيه رقمين بس من الأرقام العربي، فالرقم القومي ليه قارئ منفصل
+  let digitPromise = null;
+  function ensureDigitWorker(){
+    if(!digitPromise){
+      digitPromise = (async ()=>{
+        const w = await Tesseract.createWorker("Arabic", 1, {
+          langPath: "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/script",
+          gzip: false
+        });
+        await w.setParameters({tessedit_pageseg_mode:"7", tessedit_char_whitelist:"٠١٢٣٤٥٦٧٨٩0123456789"});
+        return w;
+      })();
+      digitPromise.catch(()=>{ digitPromise = null; });
+    }
+    return digitPromise;
+  }
+
+  // بيدور على حواف البطاقة الأربعة حوالين الإطار؛ لو ملقاهاش بيستخدم الإطار نفسه
+  function findCard(g){
+    const x0=Math.max(0,g.x-g.width*0.08), y0=Math.max(0,g.y-g.height*0.08);
+    const x1=Math.min(video.videoWidth,g.x+g.width*1.08), y1=Math.min(video.videoHeight,g.y+g.height*1.08);
+    const W=320, H=Math.round(W*(y1-y0)/(x1-x0));
+    const c=document.createElement("canvas"); c.width=W; c.height=H;
+    const ctx=c.getContext("2d",{willReadFrequently:true});
+    ctx.drawImage(video,x0,y0,x1-x0,y1-y0,0,0,W,H);
+    const d=ctx.getImageData(0,0,W,H).data;
+    const lum=(x,y)=>{const i=(y*W+x)*4; return (d[i]+d[i+1]+d[i+2])/3;};
+    function edge(vertical, fromEnd){
+      const len=vertical?W:H, other=vertical?H:W;
+      for(let k=2;k<len*0.22;k++){
+        const p=fromEnd?len-1-k:k;
+        let hit=0,n=0;
+        for(let q=Math.round(other*0.2);q<other*0.8;q++){
+          const diff=vertical ? lum(p+1,q)-lum(p-1,q) : lum(q,p+1)-lum(q,p-1);
+          if(Math.abs(diff)>16) hit++;
+          n++;
+        }
+        if(hit/n>0.5) return p;
+      }
+      return null;
+    }
+    const l=edge(true,false), r=edge(true,true), t=edge(false,false), b=edge(false,true);
+    if([l,r,t,b].includes(null)) return {rect:g, found:false};
+    const ratio=(r-l)/(b-t);
+    if(ratio<1.42 || ratio>1.76) return {rect:g, found:false};
+    const k=(x1-x0)/W;
+    return {rect:{x:x0+l*k, y:y0+t*k, width:(r-l)*k, height:(b-t)*k}, found:true};
+  }
+
+  // لقطة واحدة للبطاقة كلها، وكل المناطق بتتقص منها
+  function grabCard(g){
+    const {rect}=findCard(g);
+    return cropRegionToCanvas(video, rect, {top:0,bottom:100,left:0,right:100});
+  }
+  function cropBand(card, bandKey){
+    return cropRegionToCanvas(card, {x:0,y:0,width:card.width,height:card.height}, getBand(cardType,bandKey));
+  }
+  async function captureBestCard(g, count=6){
+    const frames=[];
+    for(let i=0;i<count;i++){
+      const card=grabCard(g);
+      frames.push({card, score:sharpnessScore(cropBand(card,"name"))});
+      await new Promise(r=>setTimeout(r,65));
+    }
+    return frames.sort((a,b)=>b.score-a.score).map(f=>f.card);
+  }
+
+  setInterval(()=>{
+    if(el("scanner").style.display!=="block" || busy || !video.videoWidth) return;
+    const box=document.querySelector(".band-card");
+    if(box) box.classList.toggle("found", findCard(getGuideRectInVideoPx()).found);
+  }, 500);
+
+  function parseNationalId(text){
+    const latin=(text||"").replace(/[٠-٩]/g,ch=>ch.charCodeAt(0)-0x0660).replace(/\D/g,"");
+    const m=latin.match(/[23]\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])\d{7}/);
+    if(!m) return "";
+    const id=m[0];
+    const year=(id[0]==="2"?1900:2000)+Number(id.slice(1,3));
+    return year<=new Date().getFullYear() ? id : "";
+  }
+
+  let scanId = 0;
+  async function readDetails(frames, id){
+    const row=el("idNumberRow"), out=el("readIdNumber");
+    row.style.display="flex"; out.textContent="جارٍ القراءة…";
+    try{
+      const w=await ensureDigitWorker();
+      let number="";
+      for(const card of frames.slice(0,3)){
+        const crop=upscale(correctShadow(cropBand(card,"id")),2.5);
+        number=parseNationalId((await w.recognize(crop)).data.text);
+        if(id!==scanId) return;
+        if(number) break;
+      }
+      out.dir="ltr";
+      out.textContent = number ? number.replace(/\d/g,n=>"٠١٢٣٤٥٦٧٨٩"[n]) : "مش واضح، أعد التصوير";
+    }catch(e){
+      if(id===scanId) out.textContent="قارئ الأرقام ماتحمّلش (محتاج نت أول مرة)";
+    }
+    try{
+      const nw=await ensureWorker();
+      const r=await nw.recognize(upscale(correctShadow(cropBand(frames[0],"address")),2.5));
+      const address=r.data.text.split("\n").map(l=>l.trim()).filter(Boolean).join("، ");
+      if(id===scanId && address){ el("addressRow").style.display="flex"; el("readAddress").textContent=address; }
+    }catch(e){}
+  }
+
   function normalizeArabic(s){
     return (s||"")
       .replace(/[\u064B-\u0652\u0670\u0640]/g,"")     // diacritics + tatweel
@@ -651,53 +761,22 @@
 
     try{
       const guideRect = getGuideRectInVideoPx();
-      const regions = getRegions();
-
-      // full-size (unprocessed) snapshot of the guide box, shown briefly so
-      // the guard sees exactly what was captured before OCR runs
       showFreezeFrame(guideRect);
+      const id = ++scanId;
+      const frames = await captureBestCard(guideRect);
 
       await ensureWorker();
-      await worker.setParameters({tessedit_char_whitelist: ARABIC_WL}); // reset in case a prior scan left digit mode on
-      let crop = await captureSharpestFrame(guideRect, regions[0]);
-      crop = correctShadow(crop);
-      crop = upscale(crop, 3.0);
+      const crop = upscale(correctShadow(cropBand(frames[0], "name")), 3.0);
       const r1 = await worker.recognize(crop);
-      const lines = r1.data.text.split("\n").map(l=>l.trim()).filter(l=>l.length>0);
-      const finalName = lines.join(" ").replace(/\s+/g," ").trim();
-
-      // address: second OCR pass on its own band, read right after the name
-      // from the SAME captured instant/alignment (no extra re-stabilizing)
-      let finalAddress = "";
-      try{
-        const addrRegion = getBand(cardType, "address");
-        let addrCrop = cropRegionToCanvas(video, guideRect, addrRegion);
-        addrCrop = correctShadow(addrCrop);
-        addrCrop = upscale(addrCrop, 2.5);
-        const r2 = await worker.recognize(addrCrop);
-        finalAddress = r2.data.text.split("\n").map(l=>l.trim()).filter(l=>l.length>0).join("، ");
-      }catch(e){ /* address is best-effort — never block the name result on it */ }
-
-      // ID number: third OCR pass on its own band, switched to a digits-only
-      // whitelist (letters whitelist would block every digit otherwise)
-      let finalIdNumber = "";
-      try{
-        const idRegion = getBand(cardType, "id");
-        let idCrop = cropRegionToCanvas(video, guideRect, idRegion);
-        idCrop = correctShadow(idCrop);
-        idCrop = upscale(idCrop, 2.5);
-        await worker.setParameters({tessedit_char_whitelist: DIGITS_WL});
-        const r3 = await worker.recognize(idCrop);
-        finalIdNumber = r3.data.text.split("\n").map(l=>l.trim()).filter(l=>l.length>0).join(" ");
-        await worker.setParameters({tessedit_char_whitelist: ARABIC_WL}); // restore for next scan
-      }catch(e){ /* ID number is best-effort too */ }
+      const finalName = r1.data.text.split("\n").map(l=>l.trim()).filter(Boolean).join(" ").replace(/\s+/g," ").trim();
 
       const normName = normalizeArabic(finalName);
       const {best, score} = matchAgainstList(normName);
       if(settled) return; // watchdog already fired, don't double-handle
       settled = true;
       clearTimeout(watchdog);
-      showResult(finalName, best, score, finalAddress, finalIdNumber);
+      showResult(finalName, best, score, "", "");
+      readDetails(frames, id); // النتيجة بتظهر فورًا، والرقم والعنوان بعدها
     }catch(e){
       if(settled) return;
       settled = true;

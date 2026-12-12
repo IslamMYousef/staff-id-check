@@ -1,4 +1,4 @@
-const CACHE = "idcheck-shell-v3";
+const CACHE = "idcheck-shell-v4";
 const SHELL = [
   "./",
   "./index.html",
