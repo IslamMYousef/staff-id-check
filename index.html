@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>فحص الكارنيه</title>
+<style>
+  :root{
+    --bg:#0E141C; --panel:#162030; --panel2:#1C2838; --line:#2A3A4E;
+    --text:#ECF1F6; --muted:#8CA0B8;
+    --accent:#FF7A4D; --accent-dim:#5C3A2C;
+    --ok:#2FBF71; --warn:#F2B705; --danger:#E5484D;
+    color-scheme: dark;
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;}
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font-family:"Segoe UI","Tahoma","Noto Naskh Arabic",sans-serif;
+    padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+    min-height:100%;
+  }
+  header{
+    position:sticky; top:0; z-index:5; padding:14px 18px; padding-top:calc(14px + env(safe-area-inset-top,0px));
+    background:var(--panel); border-bottom:1px solid var(--line);
+    display:flex; align-items:center; justify-content:space-between;
+  }
+  header h1{font-size:17px; margin:0; font-weight:700; letter-spacing:.2px;}
+  header h1 span{color:var(--accent);}
+  .gear{background:none;border:1px solid var(--line);color:var(--muted);border-radius:10px;padding:8px 10px;font-size:16px;}
+  main{max-width:520px;margin:0 auto;padding:18px;}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:16px;}
+  .typebar{display:flex;gap:10px;}
+  .typebtn{flex:1;padding:16px 10px;border-radius:14px;border:1.5px solid var(--line);background:var(--panel2);color:var(--text);font-size:15px;font-weight:600;}
+  .typebtn.active{border-color:var(--accent);background:var(--accent-dim);}
+  .hint{color:var(--muted);font-size:13px;margin-top:10px;line-height:1.7;}
+  .primary{width:100%;padding:16px;border:none;border-radius:14px;background:var(--accent);color:#1a0f0a;font-size:16px;font-weight:700;margin-top:14px;}
+  .primary:disabled{opacity:.5;}
+  .ghost{width:100%;padding:13px;border:1.5px solid var(--line);border-radius:14px;background:transparent;color:var(--text);font-size:14px;margin-top:10px;}
+
+  #scanner{display:none;}
+  .viewport{position:relative;border-radius:16px;overflow:hidden;background:#000;aspect-ratio:3/4;}
+  video{width:100%;height:100%;object-fit:cover;}
+  .guide{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;}
+  .guide-box{width:84%;aspect-ratio:1.586/1;border:3px solid rgba(255,122,77,.9);border-radius:14px;position:relative;box-shadow:0 0 0 2000px rgba(0,0,0,.45);}
+  .guide-box::before{content:"حاذِ البطاقة داخل الإطار";position:absolute;top:-30px;right:0;left:0;text-align:center;font-size:13px;color:#fff;}
+  .namebands{position:absolute;inset:0;}
+  .nameband{position:absolute;border-radius:6px;}
+  .nameband.band-card{border:2.5px dashed rgba(45,212,191,.9);}
+  .nameband.band-name{border:2.5px dashed rgba(242,183,5,.9);background:rgba(242,183,5,.08);}
+  .nameband.band-id{border:2px dashed rgba(167,139,250,.85);}
+  .nameband.band-address{border:2px dashed rgba(56,189,248,.85);}
+  .bandlegend{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:10px;}
+  .bandlegend span{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);}
+  .bandlegend i{width:11px;height:11px;border-radius:2px;display:inline-block;}
+  .focusring{position:absolute;width:64px;height:64px;margin:-32px 0 0 -32px;border:2px solid #FFD54A;border-radius:50%;pointer-events:none;opacity:0;transition:opacity .15s;}
+  .focusring.show{opacity:1;animation:focuspulse .5s ease-out;}
+  @keyframes focuspulse{0%{transform:scale(1.3);opacity:.3}50%{transform:scale(1);opacity:1}100%{transform:scale(.9);opacity:1}}
+  canvas{display:none;}
+
+  #result{display:none;}
+  .statusbox{border-radius:16px;padding:22px 18px;text-align:center;margin-bottom:14px;}
+  .statusbox.block{background:rgba(229,72,77,.15);border:1.5px solid var(--danger);}
+  .statusbox.review{background:rgba(242,183,5,.15);border:1.5px solid var(--warn);}
+  .statusbox.clear{background:rgba(47,191,113,.15);border:1.5px solid var(--ok);}
+  .statusword{font-size:22px;font-weight:800;}
+  .block .statusword{color:var(--danger);}
+  .review .statusword{color:var(--warn);}
+  .clear .statusword{color:var(--ok);}
+  .readname{font-size:19px;font-weight:700;margin-top:8px;}
+  .matchrow{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);border-top:1px solid var(--line);margin-top:12px;padding-top:12px;}
+  .matchrow b{color:var(--text);font-weight:600;}
+
+  dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:16px;padding:18px;width:min(92vw,460px);}
+  dialog label{display:block;font-size:13px;color:var(--muted);margin-top:12px;margin-bottom:6px;}
+  dialog input[type=text],dialog input[type=url],dialog input[type=number]{width:100%;padding:11px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font-size:14px;}
+  .row2{display:flex;gap:10px;}
+  .row2>*{flex:1;}
+  .syncline{font-size:12px;color:var(--muted);margin-top:10px;}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>فحص <span>الكارنيه</span></h1>
+  <button class="gear" id="btnSettings">⚙</button>
+</header>
+
+<main>
+
+  <section id="setup" class="card">
+    <div class="hint" style="margin-top:0">اختَر نوع البطاقة قبل التصوير:</div>
+    <div class="typebar">
+      <button class="typebtn active" data-type="madaniya">البطاقة المدنية</button>
+      <button class="typebtn" data-type="karnet">كارنيه إلكتروني</button>
+    </div>
+    <div class="hint" id="typeHint">البطاقة الورقية: الاسم الأول في سطر، وباقي الاسم في السطر اللي تحته.</div>
+    <button class="primary" id="btnStart">فتح الكاميرا والمسح</button>
+    <div class="syncline" id="syncLine">—</div>
+  </section>
+
+  <section id="scanner" class="card">
+    <div class="viewport">
+      <video id="video" playsinline autoplay muted></video>
+      <div class="guide">
+        <div class="guide-box" id="guideBox">
+          <img id="freezeFrame" style="display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:fill;border-radius:11px;">
+          <div class="namebands" id="nameBands"></div>
+        </div>
+      </div>
+    </div>
+    <div class="bandlegend" id="bandLegend"></div>
+    <button class="ghost" id="btnFocus">🎯 تحسين التركيز</button>
+    <button class="primary" id="btnCapture">التقاط وقراءة الاسم</button>
+    <button class="ghost" id="btnCancel">رجوع</button>
+  </section>
+
+  <canvas id="workCanvas"></canvas>
+
+  <section id="result" class="card">
+    <div class="statusbox" id="statusBox">
+      <div class="statusword" id="statusWord">—</div>
+      <div class="readname" id="readName">—</div>
+      <div class="matchrow" id="matchRow" style="display:none">
+        <span>أقرب تطابق في القائمة</span><b id="matchName">—</b>
+      </div>
+      <div class="matchrow" id="reasonRow" style="display:none">
+        <span>السبب / القسم</span><b id="matchReason">—</b>
+      </div>
+    </div>
+    <button class="primary" id="btnAgain">مسح شخص تاني</button>
+  </section>
+
+</main>
+
+<dialog id="settingsDialog">
+  <h3 style="margin:0 0 4px">إعدادات</h3>
+  <label>رابط بيانات القائمة (JSON مباشر من الموقع)</label>
+  <input type="url" id="dataUrl" placeholder="https://.../list.json">
+  <div class="hint" style="margin-top:4px">لازم يكون رابط JSON مباشر (مش رابط الصفحة نفسها) ومسموح بقراءته من موقع تاني (CORS). لو مش عارف تجيبه، دوس F12 على الكمبيوتر → Network → رفرش → دور على طلب شكله JSON.</div>
+
+  <div class="hint" style="margin-top:14px">إحداثيات المناطق لنوع البطاقة المختار حاليًا: <b id="settingsCardTypeName">—</b> (كل نوع بطاقة له أرقامه الخاصة ومحفوظة لوحدها)</div>
+
+  <div id="bandSettingsHost"></div>
+
+  <div class="hint">كل منطقة ليها تحكمها الخاص: من أعلى/لحد (الارتفاع)، ومن اليسار/لحد (العرض)، كلها نسبة % من إطار الكاميرا. منطقة الاسم بس هي اللي بتتقرا فعليًا — الباقي مرجعي.</div>
+
+  <div class="row2" style="margin-top:16px">
+    <button class="ghost" id="btnCloseSettings">إغلاق</button>
+    <button class="primary" id="btnSyncNow">تحديث القائمة الآن</button>
+  </div>
+  <div class="hint" id="syncStatus" style="margin-top:10px;word-break:break-word"></div>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
+<script>
+(function(){
+  "use strict";
+
+  // ---------- state ----------
+  let cardType = "madaniya";
+  let stream = null;
+  let listCache = [];          // [{raw, norm}]
+  let worker = null;
+
+  const el = (id)=>document.getElementById(id);
+  const video = el("video"), workCanvas = el("workCanvas");
+
+  // ---------- settings persistence ----------
+  const DEFAULT_DATA_URL = "https://security-list-lookup-2026.mmoawad995.chatgpt.site/api/data";
+
+  // Each band has its own top/bottom/left/right (% of the guide frame),
+  // stored separately per card type so مدنية and كارنيه never overwrite
+  // each other. "name" is the only band actually used for OCR; "address"
+  // and "id" are reference-only for now.
+  const BAND_META = [
+    {key:"name",    label:"منطقة الاسم",        color:"#f2b705"},
+    {key:"address", label:"منطقة العنوان",       color:"#38bdf8"},
+    {key:"id",      label:"منطقة الرقم القومي",  color:"#a78bfa"}
+  ];
+  const DEFAULT_BANDS = {
+    madaniya: {
+      name:    {top:32, bottom:58, left:33, right:98},
+      address: {top:59, bottom:79, left:5,  right:98},
+      id:      {top:82, bottom:93, left:5,  right:98}
+    },
+    karnet: {
+      name:    {top:16, bottom:38, left:4,  right:96},
+      address: {top:40, bottom:60, left:4,  right:96},
+      id:      {top:62, bottom:80, left:4,  right:96}
+    }
+  };
+  const CARD_TYPE_LABEL = {madaniya:"البطاقة المدنية", karnet:"كارنيه إلكتروني"};
+
+  function getStoredSettings(){
+    return JSON.parse(localStorage.getItem("idcheck_settings")||"{}");
+  }
+  function getBand(type, bandKey){
+    const s = getStoredSettings();
+    const stored = s.bands && s.bands[type] && s.bands[type][bandKey];
+    return Object.assign({}, DEFAULT_BANDS[type][bandKey], stored||{});
+  }
+  function getBandsForType(type){
+    const out = {};
+    BAND_META.forEach(b=> out[b.key] = getBand(type, b.key));
+    return out;
+  }
+
+  function renderBandSettingsUI(){
+    el("settingsCardTypeName").textContent = CARD_TYPE_LABEL[cardType];
+    const host = el("bandSettingsHost");
+    host.innerHTML = "";
+    const bands = getBandsForType(cardType);
+    BAND_META.forEach(meta=>{
+      const v = bands[meta.key];
+      const wrap = document.createElement("div");
+      wrap.style.marginTop = "14px";
+      wrap.innerHTML =
+        '<label style="display:flex;align-items:center;gap:7px;margin-bottom:2px">' +
+          '<i style="width:11px;height:11px;border-radius:2px;display:inline-block;background:'+meta.color+'"></i>' +
+          meta.label +
+        '</label>' +
+        '<div class="row2">' +
+          '<div><span class="hint" style="margin:0">من أعلى</span><input type="number" class="bandf" data-band="'+meta.key+'" data-f="top" value="'+v.top+'"></div>' +
+          '<div><span class="hint" style="margin:0">لحد (الارتفاع)</span><input type="number" class="bandf" data-band="'+meta.key+'" data-f="bottom" value="'+v.bottom+'"></div>' +
+        '</div>' +
+        '<div class="row2">' +
+          '<div><span class="hint" style="margin:0">من اليسار</span><input type="number" class="bandf" data-band="'+meta.key+'" data-f="left" value="'+v.left+'"></div>' +
+          '<div><span class="hint" style="margin:0">لحد (العرض)</span><input type="number" class="bandf" data-band="'+meta.key+'" data-f="right" value="'+v.right+'"></div>' +
+        '</div>';
+      host.appendChild(wrap);
+    });
+  }
+
+  function loadSettings(){
+    const s = getStoredSettings();
+    el("dataUrl").value = s.dataUrl || DEFAULT_DATA_URL;
+    renderBandSettingsUI();
+    const sync = JSON.parse(localStorage.getItem("idcheck_list")||"null");
+    if(sync){
+      listCache = sync.items;
+      el("syncLine").textContent = "آخر تحديث للقائمة: " + new Date(sync.ts).toLocaleString("ar-EG");
+    } else {
+      el("syncLine").textContent = "القائمة لسه متجابتش — افتح الإعدادات وحدّثها أول مرة وانت أونلاين.";
+    }
+  }
+  function saveSettings(){
+    const s = getStoredSettings();
+    s.dataUrl = el("dataUrl").value.trim();
+    s.bands = s.bands || {};
+    s.bands[cardType] = s.bands[cardType] || {};
+    document.querySelectorAll("#bandSettingsHost .bandf").forEach(inp=>{
+      const bandKey = inp.dataset.band, f = inp.dataset.f;
+      s.bands[cardType][bandKey] = s.bands[cardType][bandKey] || {};
+      s.bands[cardType][bandKey][f] = +inp.value;
+    });
+    localStorage.setItem("idcheck_settings", JSON.stringify(s));
+  }
+
+  // ---------- settings dialog ----------
+  el("btnSettings").onclick = ()=>{ renderBandSettingsUI(); el("settingsDialog").showModal(); };
+  el("btnCloseSettings").onclick = ()=>{ saveSettings(); el("settingsDialog").close(); drawNameBands(); };
+  el("btnSyncNow").onclick = async ()=>{
+    saveSettings();
+    el("btnSyncNow").textContent = "جارٍ التحديث…";
+    el("syncStatus").textContent = "";
+    try{
+      await syncList();
+      const msg = "✓ تم التحديث: " + new Date().toLocaleString("ar-EG") + " (" + listCache.length + " اسم)";
+      el("syncLine").textContent = msg;
+      el("syncStatus").textContent = msg;
+      el("btnSyncNow").textContent = "تحديث القائمة الآن";
+    }catch(e){
+      const msg = "✗ فشل: " + (e.message || e);
+      el("syncLine").textContent = msg;
+      el("syncStatus").textContent = msg;
+      el("btnSyncNow").textContent = "تحديث القائمة الآن";
+    }
+  };
+
+  async function syncList(){
+    const url = el("dataUrl").value.trim();
+    if(!url) throw new Error("مفيش رابط محطوط");
+    const proxied = "/proxy/list?url=" + encodeURIComponent(url);
+    const res = await fetch(proxied, {cache:"no-store"});
+    let data;
+    const rawText = await res.text();
+    try{ data = JSON.parse(rawText); }catch(parseErr){
+      throw new Error("ردّ غير متوقع (status " + res.status + "): " + rawText.slice(0,150));
+    }
+    if(!res.ok){
+      throw new Error((data && data.error) ? (data.error + " — " + (data.status||"") + " " + (data.bodyPreview||"")) : ("status " + res.status));
+    }
+    const arr = Array.isArray(data) ? data : (data.records || data.items || data.list || data.rows || []);
+    const items = arr.map(row=>{
+      const name = typeof row === "string" ? row : (row.name || row.Name || "");
+      const dept = typeof row === "object" ? (row.dept || "") : "";
+      const remarks = typeof row === "object" ? (row.remarks || "") : "";
+      return { raw: name, norm: normalizeArabic(name), dept, remarks };
+    }).filter(x=>x.norm);
+    listCache = items;
+    localStorage.setItem("idcheck_list", JSON.stringify({ts:Date.now(), items}));
+  }
+
+  // ---------- card type selection ----------
+  document.querySelectorAll(".typebtn").forEach(btn=>{
+    btn.onclick = ()=>{
+      document.querySelectorAll(".typebtn").forEach(b=>b.classList.remove("active"));
+      btn.classList.add("active");
+      cardType = btn.dataset.type;
+      el("typeHint").textContent = cardType==="madaniya"
+        ? "البطاقة الورقية: الاسم الأول في سطر، وباقي الاسم في السطر اللي تحته."
+        : "الكارنيه الإلكتروني: الاسم كله مكتوب في سطر واحد جنب بعضه.";
+      drawNameBands();
+    };
+  });
+
+  // ---------- guide bands preview (matches the reference diagram's colors) ----------
+  function addBand(host, r, cls){
+    const d = document.createElement("div");
+    d.className = "nameband " + cls;
+    d.style.top = r.top+"%"; d.style.left = r.left+"%";
+    d.style.width = (r.right-r.left)+"%"; d.style.height = (r.bottom-r.top)+"%";
+    host.appendChild(d);
+  }
+  function drawNameBands(){
+    const host = el("nameBands");
+    host.innerHTML = "";
+
+    // teal: the card body itself (same box as the guide outline, drawn a
+    // touch inset so its dashed border is visible alongside the orange guide)
+    addBand(host, {top:2, bottom:98, left:2, right:98}, "band-card");
+
+    const bands = getBandsForType(cardType);
+    addBand(host, bands.name, "band-name");         // amber — actually used for OCR
+    addBand(host, bands.address, "band-address");   // blue — reference only
+    addBand(host, bands.id, "band-id");             // purple — reference only
+
+    el("bandLegend").innerHTML =
+      '<span><i style="background:#2dd4bf"></i>البطاقة</span>' +
+      '<span><i style="background:#f2b705"></i>الاسم</span>' +
+      '<span><i style="background:#38bdf8"></i>العنوان (قريبًا)</span>' +
+      '<span><i style="background:#a78bfa"></i>الرقم القومي (قريبًا)</span>';
+  }
+  function getRegions(){
+    // only the "name" band is actually used for OCR right now
+    return [ getBand(cardType, "name") ];
+  }
+
+  // ---------- tap-to-focus ----------
+  function showFocusRing(xPx, yPx){
+    let ring = el("focusRing");
+    if(!ring){
+      ring = document.createElement("div");
+      ring.id = "focusRing";
+      ring.className = "focusring";
+      el("video").parentElement.appendChild(ring);
+    }
+    ring.style.left = xPx+"px"; ring.style.top = yPx+"px";
+    ring.classList.remove("show");
+    void ring.offsetWidth; // restart animation
+    ring.classList.add("show");
+  }
+
+  async function tryNativeFocus(nx, ny){
+    // nx, ny: normalized point of interest 0..1, where supported
+    if(!stream) return false;
+    const track = stream.getVideoTracks()[0];
+    if(!track || !track.getCapabilities) return false;
+    try{
+      const caps = track.getCapabilities();
+      if(!caps.focusMode) return false;
+      const advanced = {};
+      if(caps.focusMode.includes("single-shot")) advanced.focusMode = "single-shot";
+      else if(caps.focusMode.includes("continuous")) advanced.focusMode = "continuous";
+      else return false;
+      if(caps.pointsOfInterest) advanced.pointsOfInterest = [{x:nx, y:ny}];
+      await track.applyConstraints({advanced:[advanced]});
+      return true;
+    }catch(e){ return false; }
+  }
+
+  async function quickRestartCamera(){
+    // fallback for phones that don't expose focus controls to the browser:
+    // briefly stopping/reacquiring the camera often forces a fresh autofocus pass
+    try{
+      const old = stream;
+      stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment", width:{ideal:1920}, height:{ideal:1920}}});
+      video.srcObject = stream;
+      if(old) old.getTracks().forEach(t=>t.stop());
+    }catch(e){ /* ignore — camera stays as-is */ }
+  }
+
+  async function refocusAt(nx, ny, xPx, yPx){
+    showFocusRing(xPx, yPx);
+    const ok = await tryNativeFocus(nx, ny);
+    if(!ok) await quickRestartCamera();
+  }
+
+  el("video").parentElement.addEventListener("click", (e)=>{
+    if(el("scanner").style.display === "none") return;
+    const rect = video.getBoundingClientRect();
+    const xPx = e.clientX - rect.left, yPx = e.clientY - rect.top;
+    refocusAt(xPx/rect.width, yPx/rect.height, xPx, yPx);
+  });
+  el("btnFocus").onclick = ()=>{
+    const rect = video.getBoundingClientRect();
+    refocusAt(0.5, 0.5, rect.width/2, rect.height/2);
+  };
+
+  // ---------- camera ----------
+  el("btnStart").onclick = async ()=>{
+    try{
+      stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment", width:{ideal:1920}, height:{ideal:1920}}});
+      video.srcObject = stream;
+      el("setup").style.display = "none";
+      el("scanner").style.display = "block";
+      el("result").style.display = "none";
+      el("freezeFrame").style.display = "none";
+      // always reset the capture button fresh — this was previously left
+      // disabled/stuck from a prior successful scan
+      busy = false;
+      el("btnCapture").disabled = false;
+      el("btnCapture").textContent = "التقاط وقراءة الاسم";
+      drawNameBands();
+    }catch(e){
+      alert("مش قادر أفتح الكاميرا. تأكد من السماح بإذن الكاميرا للموقع.");
+    }
+  };
+  el("btnCancel").onclick = stopAndReset;
+  function stopAndReset(){
+    if(stream) stream.getTracks().forEach(t=>t.stop());
+    el("scanner").style.display="none";
+    el("setup").style.display="block";
+    el("result").style.display="none";
+    el("freezeFrame").style.display="none";
+  }
+  el("btnAgain").onclick = ()=>{
+    el("result").style.display="none";
+    el("setup").style.display="block";
+  };
+
+  // sharpness score via variance of a horizontal intensity gradient —
+  // blurry frames have low variance, crisp ones have high variance
+  function sharpnessScore(canvas){
+    const ctx = canvas.getContext("2d");
+    const {width:w, height:h} = canvas;
+    const data = ctx.getImageData(0,0,w,h).data;
+    let sum=0, sumSq=0, n=0;
+    for(let y=0;y<h;y++){
+      for(let x=1;x<w;x++){
+        const i=(y*w+x)*4, ip=(y*w+x-1)*4;
+        const g = (data[i]+data[i+1]+data[i+2]) - (data[ip]+data[ip+1]+data[ip+2]);
+        sum+=g; sumSq+=g*g; n++;
+      }
+    }
+    const mean=sum/n;
+    return sumSq/n - mean*mean;
+  }
+
+  // Grabs a handful of quick frames of the name region (hand-shake means any
+  // ONE frame can be blurry) and keeps only the sharpest one, instead of
+  // trusting whichever single instant the capture happened to land on.
+  function captureSharpestFrame(guideRect, regionPct, count=6, gapMs=65){
+    return new Promise((resolve)=>{
+      let best = null, bestScore = -1, taken = 0;
+      const tick = ()=>{
+        try{
+          const c = cropRegionToCanvas(video, guideRect, regionPct);
+          const s = sharpnessScore(c);
+          if(s > bestScore){ bestScore = s; best = c; }
+        }catch(e){ /* skip this frame, never let it hang the whole capture */ }
+        taken++;
+        if(taken >= count) resolve(best);
+        else setTimeout(tick, gapMs);
+      };
+      tick();
+    });
+  }
+
+  // ---------- capture + crop ----------
+  function cropRegionToCanvas(videoEl, guideRectPx, regionPct){
+    const c = document.createElement("canvas");
+    const w = guideRectPx.width * (regionPct.right-regionPct.left)/100;
+    const h = guideRectPx.height * (regionPct.bottom-regionPct.top)/100;
+    c.width = Math.max(40, Math.round(w));
+    c.height = Math.max(20, Math.round(h));
+    const ctx = c.getContext("2d");
+    const sx = guideRectPx.x + guideRectPx.width*regionPct.left/100;
+    const sy = guideRectPx.y + guideRectPx.height*regionPct.top/100;
+    const sw = guideRectPx.width*(regionPct.right-regionPct.left)/100;
+    const sh = guideRectPx.height*(regionPct.bottom-regionPct.top)/100;
+    ctx.drawImage(videoEl, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    return c;
+  }
+
+  function getGuideRectInVideoPx(){
+    // video is displayed with object-fit:cover, which scales the source by a
+    // SINGLE factor (the larger of the two ratios) and crops the overflow —
+    // not an independent X/Y stretch. Mapping must account for that, or the
+    // sampled region drifts from what's actually on screen.
+    const videoRect = video.getBoundingClientRect();
+    const boxEl = el("guideBox").getBoundingClientRect();
+    const vw = video.videoWidth, vh = video.videoHeight;
+    const scale = Math.max(videoRect.width / vw, videoRect.height / vh);
+    const renderedW = vw * scale, renderedH = vh * scale;
+    const offsetX = (renderedW - videoRect.width) / 2;
+    const offsetY = (renderedH - videoRect.height) / 2;
+
+    const cssX = boxEl.left - videoRect.left;
+    const cssY = boxEl.top - videoRect.top;
+
+    return {
+      x: (cssX + offsetX) / scale,
+      y: (cssY + offsetY) / scale,
+      width: boxEl.width / scale,
+      height: boxEl.height / scale
+    };
+  }
+
+  // Gentle illumination correction (flat-field): divide by a blurred version of
+  // itself to cancel out shadow gradients, but keep full greyscale tone — hard
+  // binarization was eating thin Arabic connecting strokes and ruining OCR.
+  function correctShadow(canvas){
+    const w=canvas.width, h=canvas.height;
+    const ctx = canvas.getContext("2d");
+    const img = ctx.getImageData(0,0,w,h);
+    const gray = new Float32Array(w*h);
+    for(let i=0;i<w*h;i++){
+      const r=img.data[i*4], g=img.data[i*4+1], b=img.data[i*4+2];
+      gray[i] = 0.299*r+0.587*g+0.114*b;
+    }
+    const small = document.createElement("canvas");
+    small.width = Math.max(4, Math.round(w/12));
+    small.height = Math.max(4, Math.round(h/12));
+    small.getContext("2d").drawImage(canvas, 0,0,small.width,small.height);
+    const big = document.createElement("canvas");
+    big.width=w; big.height=h;
+    const bctx = big.getContext("2d");
+    bctx.imageSmoothingEnabled = true;
+    bctx.drawImage(small,0,0,w,h);
+    const bgData = bctx.getImageData(0,0,w,h);
+
+    const out = ctx.createImageData(w,h);
+    for(let i=0;i<w*h;i++){
+      const bgR=bgData.data[i*4], bgG=bgData.data[i*4+1], bgB=bgData.data[i*4+2];
+      const bg = (0.299*bgR+0.587*bgG+0.114*bgB) || 1;
+      let v = (gray[i] / bg) * 180; // normalize illumination, keep greyscale tone
+      v = Math.max(0, Math.min(255, v));
+      // mild contrast curve, no hard cutoff — preserves thin strokes/diacritics
+      v = v < 120 ? v*0.75 : Math.min(255, 150 + (v-120)*1.3);
+      out.data[i*4]=v; out.data[i*4+1]=v; out.data[i*4+2]=v; out.data[i*4+3]=255;
+    }
+    ctx.putImageData(out,0,0);
+    return canvas;
+  }
+
+  // Upscale small crops before OCR — Tesseract reads small printed text far
+  // more reliably around ~35-45px letter height; our line crops are tiny.
+  function upscale(canvas, factor){
+    const c = document.createElement("canvas");
+    c.width = Math.round(canvas.width*factor);
+    c.height = Math.round(canvas.height*factor);
+    const ctx = c.getContext("2d");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(canvas, 0,0,c.width,c.height);
+    return c;
+  }
+
+  async function ensureWorker(){
+    if(worker) return worker;
+    worker = await Tesseract.createWorker("ara");
+    // PSM 4 = single column of text of variable sizes — handles a tiny label
+    // line sitting right above a much larger name line far better than PSM 6,
+    // which was mixing their reading order up.
+    let arabicWhitelist = " ";
+    for(let c=0x0621;c<=0x064A;c++) arabicWhitelist += String.fromCharCode(c);
+    await worker.setParameters({
+      tessedit_pageseg_mode: "4",
+      tessedit_char_whitelist: arabicWhitelist
+    });
+    return worker;
+  }
+
+  function normalizeArabic(s){
+    return (s||"")
+      .replace(/[\u064B-\u0652\u0670\u0640]/g,"")     // diacritics + tatweel
+      .replace(/[إأآا]/g,"ا")
+      .replace(/ى/g,"ي")
+      .replace(/ة/g,"ه")
+      .replace(/[^\u0621-\u064Aa-zA-Z\s]/g," ")
+      .replace(/\s+/g," ")
+      .trim()
+      .toLowerCase();
+  }
+
+  function similarity(a,b){
+    if(!a || !b) return 0;
+    const dist = levenshtein(a,b);
+    return 1 - dist/Math.max(a.length,b.length);
+  }
+  function levenshtein(a,b){
+    const m=a.length,n=b.length;
+    const dp=Array.from({length:m+1},(_,i)=>[i,...Array(n).fill(0)]);
+    for(let j=0;j<=n;j++) dp[0][j]=j;
+    for(let i=1;i<=m;i++) for(let j=1;j<=n;j++){
+      dp[i][j] = a[i-1]===b[j-1] ? dp[i-1][j-1] : 1+Math.min(dp[i-1][j-1],dp[i-1][j],dp[i][j-1]);
+    }
+    return dp[m][n];
+  }
+
+  function matchAgainstList(normName){
+    let best=null, bestScore=0;
+    for(const item of listCache){
+      const sc = similarity(normName, item.norm);
+      if(sc>bestScore){bestScore=sc; best=item;}
+    }
+    return {best, score:bestScore};
+  }
+
+  let busy = false;
+  el("btnCapture").onclick = ()=> doCapture();
+
+  async function doCapture(){
+    if(busy) return;
+    busy = true;
+    el("btnCapture").disabled = true;
+    el("btnCapture").textContent = "جارٍ القراءة…";
+
+    // Watchdog: whatever happens below, the button MUST recover within a
+    // bounded time. Without this, any unexpected stall anywhere in the
+    // pipeline left the button frozen on "جارٍ القراءة…" forever.
+    let settled = false;
+    const watchdog = setTimeout(()=>{
+      if(settled) return;
+      settled = true;
+      busy = false;
+      el("btnCapture").disabled = false;
+      el("btnCapture").textContent = "التقاط وقراءة الاسم";
+      alert("القراءة اخدت وقت أطول من المتوقع، حاول تاني.");
+    }, 12000);
+
+    try{
+      const guideRect = getGuideRectInVideoPx();
+      const regions = getRegions();
+
+      // full-size (unprocessed) snapshot of the guide box, shown briefly so
+      // the guard sees exactly what was captured before OCR runs
+      showFreezeFrame(guideRect);
+
+      await ensureWorker();
+      let crop = await captureSharpestFrame(guideRect, regions[0]);
+      crop = correctShadow(crop);
+      crop = upscale(crop, 3.0);
+      const r1 = await worker.recognize(crop);
+      const lines = r1.data.text.split("\n").map(l=>l.trim()).filter(l=>l.length>0);
+      const finalName = lines.join(" ").replace(/\s+/g," ").trim();
+
+      const normName = normalizeArabic(finalName);
+      const {best, score} = matchAgainstList(normName);
+      if(settled) return; // watchdog already fired, don't double-handle
+      settled = true;
+      clearTimeout(watchdog);
+      showResult(finalName, best, score);
+    }catch(e){
+      if(settled) return;
+      settled = true;
+      clearTimeout(watchdog);
+      alert("حصل خطأ في القراءة، حاول تاني مع إضاءة أفضل.");
+      busy = false;
+      el("btnCapture").disabled = false;
+      el("btnCapture").textContent = "التقاط وقراءة الاسم";
+    }
+  }
+
+  function showFreezeFrame(guideRect){
+    const c = document.createElement("canvas");
+    c.width = guideRect.width; c.height = guideRect.height;
+    c.getContext("2d").drawImage(video, guideRect.x, guideRect.y, guideRect.width, guideRect.height, 0,0,c.width,c.height);
+    const img = el("freezeFrame");
+    img.src = c.toDataURL("image/jpeg", 0.85);
+    img.style.display = "block";
+  }
+
+  function showResult(name, best, score){
+    busy = false;
+    if(stream) stream.getTracks().forEach(t=>t.stop());
+    el("scanner").style.display="none";
+    el("result").style.display="block";
+    el("readName").textContent = name || "(تعذّرت القراءة)";
+    const box = el("statusBox"), word = el("statusWord"), mrow = el("matchRow");
+    if(!name){
+      box.className="statusbox review";
+      word.textContent = "⟲ تعذّرت القراءة — أعد المحاولة بإضاءة أفضل";
+      mrow.style.display="none";
+      return;
+    }
+    if(!listCache.length){
+      box.className="statusbox review";
+      word.textContent = "القائمة غير محمّلة";
+      mrow.style.display="none";
+      return;
+    }
+    if(score >= 0.88){
+      box.className="statusbox block";
+      word.textContent = "⚠ موجود بالقائمة — ممنوع الدخول";
+    } else if(score >= 0.7){
+      box.className="statusbox review";
+      word.textContent = "تشابه قريب — يُفضّل مراجعة الهوية يدويًا";
+    } else {
+      box.className="statusbox clear";
+      word.textContent = "✓ غير موجود بالقائمة";
+    }
+    const rrow = el("reasonRow");
+    if(best && score>=0.7){
+      mrow.style.display="flex";
+      el("matchName").textContent = best.raw + "  (" + Math.round(score*100) + "%)";
+      const reasonParts = [best.remarks, best.dept].filter(Boolean);
+      if(reasonParts.length){
+        rrow.style.display="flex";
+        el("matchReason").textContent = reasonParts.join(" — ");
+      } else {
+        rrow.style.display="none";
+      }
+    } else {
+      mrow.style.display="none";
+      rrow.style.display="none";
+    }
+  }
+
+  // ---------- offline shell ----------
+  if("serviceWorker" in navigator){
+    navigator.serviceWorker.register("sw.js").catch(()=>{});
+  }
+
+  loadSettings();
+  drawNameBands();
+  if(!listCache.length && el("dataUrl").value){
+    syncList().then(()=>{
+      el("syncLine").textContent = "تم التحديث: " + new Date().toLocaleString("ar-EG");
+    }).catch(()=>{
+      el("syncLine").textContent = "لسه متجابتش — دوس ⚙ وجرّب «تحديث القائمة الآن» وانت أونلاين.";
+    });
+  }
+})();
+</script>
+</body>
+</html>
