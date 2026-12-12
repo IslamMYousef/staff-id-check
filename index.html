@@ -187,20 +187,17 @@
   const BAND_META = [
     {key:"card",    label:"المستطيل الكبير (البطاقة)", color:"#2dd4bf"},
     {key:"name",    label:"منطقة الاسم",        color:"#f2b705"},
-    {key:"address", label:"منطقة العنوان",       color:"#38bdf8"},
     {key:"id",      label:"منطقة الرقم القومي",  color:"#a78bfa"}
   ];
   const DEFAULT_BANDS = {
     madaniya: {
       card:    {top:30, bottom:70, left:8, right:92},
       name:    {top:26, bottom:46, left:33, right:97},
-      address: {top:48, bottom:66, left:35, right:97},
       id:      {top:77, bottom:89, left:42, right:97}
     },
     karnet: {
       card:    {top:30, bottom:70, left:8, right:92},
       name:    {top:16, bottom:38, left:4,  right:96},
-      address: {top:40, bottom:60, left:4,  right:96},
       id:      {top:62, bottom:80, left:4,  right:96}
     }
   };
@@ -383,13 +380,11 @@
 
     const bands = getBandsForType(cardType);
     addBand(host, bands.name, "band-name");         // amber — actually used for OCR
-    addBand(host, bands.address, "band-address");   // blue — reference only
     addBand(host, bands.id, "band-id");             // purple — reference only
 
     el("bandLegend").innerHTML =
       '<span><i style="background:#2dd4bf"></i>البطاقة</span>' +
       '<span><i style="background:#f2b705"></i>الاسم</span>' +
-      '<span><i style="background:#38bdf8"></i>العنوان</span>' +
       '<span><i style="background:#a78bfa"></i>الرقم القومي</span>';
   }
   function getRegions(){
@@ -709,6 +704,8 @@
     if(box) box.classList.toggle("found", findCard(getGuideRectInVideoPx()).found);
   }, 500);
 
+  const scaleToHeight = (c, h)=> upscale(c, h / c.height);
+
   function parseNationalId(text){
     const latin=(text||"").replace(/[٠-٩]/g,ch=>ch.charCodeAt(0)-0x0660).replace(/\D/g,"");
     const m=latin.match(/[23]\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])\d{7}/);
@@ -725,8 +722,8 @@
     try{
       const w=await ensureDigitWorker();
       let number="";
-      for(const card of frames.slice(0,3)){
-        const crop=upscale(correctShadow(cropBand(card,"id")),2.5);
+      for(const card of frames.slice(0,2)){
+        const crop=correctShadow(scaleToHeight(cropBand(card,"id"), 80));
         number=parseNationalId((await w.recognize(crop)).data.text);
         if(id!==scanId) return;
         if(number) break;
@@ -736,12 +733,6 @@
     }catch(e){
       if(id===scanId) out.textContent="قارئ الأرقام ماتحمّلش (محتاج نت أول مرة)";
     }
-    try{
-      const nw=await ensureWorker();
-      const r=await nw.recognize(upscale(correctShadow(cropBand(frames[0],"address")),2.5));
-      const address=r.data.text.split("\n").map(l=>l.trim()).filter(Boolean).join("، ");
-      if(id===scanId && address){ el("addressRow").style.display="flex"; el("readAddress").textContent=address; }
-    }catch(e){}
   }
 
   function normalizeArabic(s){
@@ -819,7 +810,7 @@
       settled = true;
       clearTimeout(watchdog);
       showResult(finalName, best, score, "", "");
-      readDetails(frames, id); // النتيجة بتظهر فورًا، والرقم والعنوان بعدها
+      readDetails(frames, id); // النتيجة بتظهر فورًا، والرقم بعدها
     }catch(e){
       if(settled) return;
       settled = true;
@@ -906,6 +897,7 @@
   }
 
   loadSettings();
+  ensureDigitWorker().catch(()=>{}); // موديل الأرقام بيتحمّل أول ما البرنامج يفتح
   drawNameBands();
   if(!listCache.length && el("dataUrl").value){
     syncList().then(()=>{
