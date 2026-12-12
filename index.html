@@ -315,7 +315,7 @@
     el("syncStatus").textContent = "";
     try{
       await syncList();
-      const msg = "✓ تم التحديث: " + new Date().toLocaleString("ar-EG") + " (" + listCache.length + " اسم)";
+      const msg = "✓ تم التحديث: " + new Date().toLocaleString("ar-EG") + " (" + listCache.length + " اسم، منهم " + listCache.filter(x=>x.ids && x.ids.length).length + " برقم قومي)";
       el("syncLine").textContent = msg;
       el("syncStatus").textContent = msg;
       el("btnSyncNow").textContent = "تحديث القائمة الآن";
@@ -1063,11 +1063,12 @@
 
   loadSettings();
   drawNameBands();
-  if(!listCache.length && el("dataUrl").value){
+  // حدّث القائمة كل ما البرنامج يفتح وفيه نت (النسخة المحفوظة القديمة ممكن مافيهاش الأرقام)
+  if(navigator.onLine && el("dataUrl").value){
     syncList().then(()=>{
       el("syncLine").textContent = "تم التحديث: " + new Date().toLocaleString("ar-EG");
     }).catch(()=>{
-      el("syncLine").textContent = "لسه متجابتش — دوس ⚙ وجرّب «تحديث القائمة الآن» وانت أونلاين.";
+      if(!listCache.length) el("syncLine").textContent = "لسه متجابتش — دوس ⚙ وجرّب «تحديث القائمة الآن» وانت أونلاين.";
     });
   }
 })();
