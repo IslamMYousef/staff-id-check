@@ -473,7 +473,6 @@
       el("btnCapture").disabled = false;
       el("btnCapture").textContent = "التقاط وقراءة الاسم";
       drawNameBands();
-      ensureDigitWorker().catch(()=>{}); // تحميل بدري
     }catch(e){
       alert("مش قادر أفتح الكاميرا. تأكد من السماح بإذن الكاميرا للموقع.");
     }
@@ -636,23 +635,6 @@
     return worker;
   }
 
-  // موديل "ara" فيه رقمين بس من الأرقام العربي، فالرقم القومي ليه قارئ منفصل
-  let digitPromise = null;
-  function ensureDigitWorker(){
-    if(!digitPromise){
-      digitPromise = (async ()=>{
-        const w = await Tesseract.createWorker("Arabic", 1, {
-          langPath: "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/script",
-          gzip: false
-        });
-        await w.setParameters({tessedit_pageseg_mode:"7", tessedit_char_whitelist:"٠١٢٣٤٥٦٧٨٩0123456789"});
-        return w;
-      })();
-      digitPromise.catch(()=>{ digitPromise = null; });
-    }
-    return digitPromise;
-  }
-
   // بيدور على حواف البطاقة الأربعة حوالين الإطار؛ لو ملقاهاش بيستخدم الإطار نفسه
   function findCard(g){
     const x0=Math.max(0,g.x-g.width*0.08), y0=Math.max(0,g.y-g.height*0.08);
@@ -711,9 +693,83 @@
 
   const scaleToHeight = (c, h)=> upscale(c, h / c.height);
 
+  // قارئ أرقام خاص بخط البطاقة: يفصل كل رقم ويقارنه بشكل محفوظ (من غير موديل ولا نت)
+  const DIGIT_T = {"2": ["028610000000049905997300000006992899984100004999399999986666899979999999999999999999999999999999799999999999999715999999999999930169999999999961001799999999862000049999999620000001699999820000000017999993000000000389999300000000017999961000000000399998100000000017999810000000000599981000000000018998100000000001899810000000000189981000000000004998100000000000399610000000000028820000", 0.48], "9": ["000014689741000000027999999600000027999999982000018999999999400005999999999950001899999999998100499997668999810089999533699981009999999989998100999999999999810089999999999981004999999999998100179999999999810001579999999994000001344446999600000000000599982000000000028999830000000001899998000000000189999900000000006999990000000000399999000000000017999500000000000489940000000000004871", 0.54], "7": ["351000000000037859510000000017995995000000003999699930000001899999996000000399999999920000069998999996000029999679999820003999833899994000699981039999710069982000699982028995000017999504998100000389971599500000006998269820000000289989970000000006999995000000000399999300000000017999710000000000499970000000000038996000000000001899300000000000069930000000000004993000000000000288100000", 0.694], "1": ["001597510000000000389995100000000179999984000000179999999840000039999999997100009999999999961000799999999999400017999999999982000037999999999510000279999999992000003899999999510000038999999991000000389999999200000007999999970000000199999997000000004999999900000000189999990000000002999997000000000299999100000000027999910000000000399991000000000039999100000000003999610000000000257920", 0.36], "3": ["043000002870028618820000498205994998200059986899699984334999999999999998799999999999999999999996999999999999999569999999999999942799999999999960049999999899973000699997314552000049998200000000001799930000000000069995000000000004999500000000000299950000000000017995000000000000799500000000000069950000000000003995000000000000399400000000000039830000000000003981000000000000287100000000", 0.68], "5": ["000002799941000000002899999510000001799999997100000399999999960000179999999998200039999999999961004999999999998101799999999999930399999999999995169973489999999518971002699999953998200003599998599951000007999859999766666899949999999999999981999999999999995099999999999999409999999999999710999999999999930069999999999993003799999999985000017999999842000000268999640000000000348300000000", 0.833], "8": ["000001670000000000000299300000000000029960000000000004998100000000000699920000000000069995000000000006999700000000002899993000000000299999600000000049999993000000018995999600000003996179993000000699307999810000389930399995000169993017999950049998100499998338999600028999987999930000799999999971000038999999994000000699999998200000028999999600000000599799820000000016959830000000000385", 0.673], "4": ["000000001698300000000002799950000000004899994000000003899997100000014899998400000005999995300000003899998200000003899999986410002799999999998500699999999999983069999999999996302799999999998200014699999984100000015999994000000000299974000000000279998200000000159999975552100178999999999883059999999999999505999999999999940599999999999993015899999999996000014889999999500000012555585510", 0.479], "6": ["543111111233620079987777789993007999999999999400799999999999960069999999999996001356666579999600000000005999960000000000499996000000000039999600000000003999971000000000399998100000000028999810000000001899981000000000189999200000000017999930000000000699993000000000069999500000000004999960000000000399997100000000028999810000000002899982000000000179999400000000006999950000000000599997", 0.859]};
+
+  function areaResize(m, w, h, W, H){
+    const out=new Float32Array(W*H);
+    for(let Y=0;Y<H;Y++) for(let X=0;X<W;X++){
+      let s=0;
+      for(let j=0;j<4;j++) for(let i=0;i<4;i++){
+        const x=Math.min(w-1,Math.floor((X+(i+0.5)/4)*w/W)), y=Math.min(h-1,Math.floor((Y+(j+0.5)/4)*h/H));
+        s+=m[y*w+x];
+      }
+      out[Y*W+X]=s/16;
+    }
+    return out;
+  }
+
+  // gray: أبيض وأسود بارتفاع 120
+  function readDigits(gray, W, k){
+    const H=120, sum=new Float64Array((W+1)*(H+1));
+    for(let y=0;y<H;y++){ let row=0; for(let x=0;x<W;x++){ row+=gray[y*W+x]; sum[(y+1)*(W+1)+x+1]=sum[y*(W+1)+x+1]+row; } }
+    const ink=new Uint8Array(W*H);
+    for(let y=0;y<H;y++) for(let x=0;x<W;x++){
+      const a=Math.max(0,x-30), b=Math.min(W,x+31), c=Math.max(0,y-30), d=Math.min(H,y+31);
+      const mean=(sum[d*(W+1)+b]-sum[c*(W+1)+b]-sum[d*(W+1)+a]+sum[c*(W+1)+a])/((b-a)*(d-c));
+      if(gray[y*W+x]<mean*k) ink[y*W+x]=1;
+    }
+    const comps=[];
+    for(let i=0;i<W*H;i++){
+      if(ink[i]!==1) continue;
+      const px=[i]; ink[i]=2;
+      let x0=W,x1=0,y0=H,y1=0;
+      for(let n=0;n<px.length;n++){
+        const x=px[n]%W, y=(px[n]-x)/W;
+        x0=Math.min(x0,x); x1=Math.max(x1,x); y0=Math.min(y0,y); y1=Math.max(y1,y);
+        for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){
+          const X=x+dx, Y=y+dy, j=Y*W+X;
+          if(X>=0&&X<W&&Y>=0&&Y<H&&ink[j]===1){ ink[j]=2; px.push(j); }
+        }
+      }
+      comps.push({x:x0,y:y0,w:x1-x0+1,h:y1-y0+1,px});
+    }
+    const tall=comps.filter(c=>c.h>=20&&c.h<=80&&c.w<c.h*1.3&&c.y>2&&c.y+c.h<118);
+    if(tall.length<8) return "";
+    const median=a=>{a.sort((p,q)=>p-q); const n=a.length; return (a[(n-1)>>1]+a[n>>1])/2;};
+    const mh=median(tall.map(c=>c.h)), my=median(tall.map(c=>c.y+c.h/2));
+    let out="";
+    for(const c of comps.sort((a,b)=>a.x-b.x)){
+      if(Math.abs(c.y+c.h/2-my)>mh*0.45 || c.w>mh*1.1) continue;
+      if(c.h>=0.52*mh && c.h<=1.35*mh){
+        const m=new Uint8Array(c.w*c.h);
+        for(const p of c.px){ const x=p%W, y=(p-x)/W; m[(y-c.y)*c.w+x-c.x]=1; }
+        const a=areaResize(m,c.w,c.h,16,24), ar=c.w/c.h;
+        let best="", bs=-9;
+        for(const d in DIGIT_T){
+          const [t,tr]=DIGIT_T[d];
+          let diff=0; for(let i=0;i<384;i++) diff+=Math.abs(a[i]-t.charCodeAt(i)/9+48/9);
+          const s=1-diff/384-0.25*Math.abs(ar-tr);
+          if(s>bs){ bs=s; best=d; }
+        }
+        if(bs<0.75) return "";
+        out+=best;
+      } else if(c.h>=0.12*mh && c.h<0.52*mh && c.w>=0.12*mh && c.w<0.55*mh && c.px.length>c.w*c.h*0.5) out+="0";
+    }
+    return out;
+  }
+
+  function grayOf(canvas){
+    const c=scaleToHeight(canvas,120);
+    const d=c.getContext("2d").getImageData(0,0,c.width,120).data;
+    const g=new Float32Array(c.width*120);
+    for(let i=0;i<g.length;i++) g[i]=0.299*d[i*4]+0.587*d[i*4+1]+0.114*d[i*4+2];
+    return {g, w:c.width};
+  }
+
   function parseNationalId(text){
     const latin=(text||"").replace(/[٠-٩]/g,ch=>ch.charCodeAt(0)-0x0660).replace(/\D/g,"");
-    const m=latin.match(/[23]\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])\d{7}/);
+    const m=latin.match(/^[23]\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])\d{7}$/);
     if(!m) return "";
     const id=m[0];
     const year=(id[0]==="2"?1900:2000)+Number(id.slice(1,3));
@@ -727,21 +783,64 @@
     el("cropName").src=cropBand(frames[0],"name").toDataURL("image/jpeg",0.8);
     el("cropId").src=cropBand(frames[0],"id").toDataURL("image/jpeg",0.8);
     el("cropPreview").style.display="block";
-    try{
-      const w=await ensureDigitWorker();
-      let number="";
-      // المحاولة التالتة من غير معالجة الظل، لأنها ساعات بتبهّت الأرقام
-      for(let k=0;k<3;k++){
-        const big=scaleToHeight(cropBand(frames[k%2],"id"), 130);
-        const crop= k<2 ? correctShadow(big) : big;
-        number=parseNationalId((await w.recognize(crop)).data.text);
-        if(id!==scanId) return;
-        if(number) break;
+    // مانعرضش الرقم على إنه مؤكد إلا لو قراءتين طلعوا زي بعض
+    const seen={}; let number="", sure=false;
+    for(const card of frames.slice(0,4)){
+      const {g,w}=grayOf(cropBand(card,"id"));
+      for(const k of [0.75,0.65,0.7,0.55]){
+        const n=parseNationalId(readDigits(g,w,k));
+        if(!n) continue;
+        seen[n]=(seen[n]||0)+1;
+        if(!number || seen[n]>seen[number]) number=n;
+        if(seen[n]>=2){ sure=true; break; }
       }
-      out.dir="ltr";
-      out.textContent = number ? number.replace(/\d/g,n=>"٠١٢٣٤٥٦٧٨٩"[n]) : "مش واضح، أعد التصوير";
-    }catch(e){
-      if(id===scanId) out.textContent="قارئ الأرقام ماتحمّلش (محتاج نت أول مرة)";
+      if(sure) break;
+      await new Promise(r=>setTimeout(r,0));
+      if(id!==scanId) return;
+    }
+    out.dir = number ? "ltr" : "rtl";
+    out.textContent = number ? number.replace(/\d/g,n=>"٠١٢٣٤٥٦٧٨٩"[n]) + (sure?"":" (راجعه)") : "مش واضح، أعد التصوير";
+  }
+
+  // بيفصل سطور الاسم حسب الحبر الغامق، ويقص كل سطر على قد كلامه
+  function splitNameLines(canvas){
+    const w=canvas.width, h=canvas.height;
+    const d=canvas.getContext("2d").getImageData(0,0,w,h).data;
+    const dark=(x,y)=>d[(y*w+x)*4]<90;
+    const runs=[]; let start=-1, last=-1;
+    for(let y=0;y<=h;y++){
+      let n=0;
+      if(y<h) for(let x=0;x<w;x++) if(dark(x,y)) n++;
+      if(n>w*0.012){ if(start<0) start=y; last=y; }
+      else if(start>=0 && (y-last>h*0.03 || y===h)){
+        if(last-start>h*0.09) runs.push([start,last]);
+        start=-1;
+      }
+    }
+    if(runs.length!==2) return null;
+    return runs.map(([a,b])=>{
+      let l=w, r=0;
+      for(let y=a;y<=b;y++) for(let x=0;x<w;x++) if(dark(x,y)){ if(x<l) l=x; if(x>r) r=x; }
+      const p=Math.round((b-a)*0.3);
+      const c=document.createElement("canvas");
+      c.width=r-l+1+p*2; c.height=b-a+1+p*2;
+      const ctx=c.getContext("2d");
+      ctx.fillStyle="#fff"; ctx.fillRect(0,0,c.width,c.height);
+      ctx.drawImage(canvas, l, a, r-l+1, b-a+1, p, p, r-l+1, b-a+1);
+      return c;
+    });
+  }
+
+  async function readName(crop){
+    const lines = cardType==="madaniya" ? splitNameLines(crop) : null;
+    if(!lines) return (await worker.recognize(crop)).data.text;
+    await worker.setParameters({tessedit_pageseg_mode:"7"});
+    try{
+      const parts=[];
+      for(const line of lines) parts.push((await worker.recognize(line)).data.text.trim());
+      return parts.join(" ");
+    } finally {
+      await worker.setParameters({tessedit_pageseg_mode:"4"});
     }
   }
 
@@ -801,7 +900,7 @@
       el("btnCapture").disabled = false;
       el("btnCapture").textContent = "التقاط وقراءة الاسم";
       alert("القراءة اخدت وقت أطول من المتوقع، حاول تاني.");
-    }, 12000);
+    }, 20000);
 
     try{
       const guideRect = getGuideRectInVideoPx();
@@ -811,11 +910,20 @@
 
       await ensureWorker();
       const crop = upscale(correctShadow(cropBand(frames[0], "name")), 3.0);
-      const r1 = await worker.recognize(crop);
-      const finalName = r1.data.text.split("\n").map(l=>l.trim()).filter(Boolean).join(" ").replace(/\s+/g," ").trim();
-
-      const normName = normalizeArabic(finalName);
-      const {best, score} = matchAgainstList(normName);
+      // لو أول قراءة مالقتش تطابق أكيد، جرّب طريقة تانية ولقطة تانية قبل ما نقول "غير موجود"
+      const second = ()=> upscale(correctShadow(cropBand(frames[1], "name")), 3.0);
+      const attempts = [
+        ()=> readName(crop),
+        async ()=> (await worker.recognize(crop)).data.text,
+        ()=> readName(second())
+      ];
+      let finalName="", best=null, score=0;
+      for(const attempt of attempts){
+        const name = (await attempt()).split("\n").map(l=>l.trim()).filter(Boolean).join(" ").replace(/\s+/g," ").trim();
+        const m = matchAgainstList(normalizeArabic(name));
+        if(!finalName || m.score > score){ finalName=name; best=m.best; score=m.score; }
+        if(score >= 0.88 || settled) break;
+      }
       if(settled) return; // watchdog already fired, don't double-handle
       settled = true;
       clearTimeout(watchdog);
@@ -909,7 +1017,6 @@
   }
 
   loadSettings();
-  ensureDigitWorker().catch(()=>{}); // موديل الأرقام بيتحمّل أول ما البرنامج يفتح
   drawNameBands();
   if(!listCache.length && el("dataUrl").value){
     syncList().then(()=>{
