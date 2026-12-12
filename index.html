@@ -191,9 +191,9 @@
   ];
   const DEFAULT_BANDS = {
     madaniya: {
-      card:    {top:30, bottom:70, left:8, right:92},
-      name:    {top:26, bottom:46, left:33, right:97},
-      id:      {top:77, bottom:89, left:42, right:97}
+      card:    {top:28, bottom:72, left:4, right:96},
+      name:    {top:23, bottom:49, left:27, right:99},
+      id:      {top:74, bottom:91, left:38, right:99}
     },
     karnet: {
       card:    {top:30, bottom:70, left:8, right:92},
@@ -248,9 +248,9 @@
   function loadSettings(){
     const s = getStoredSettings();
     // مرة واحدة: امسح أبعاد البطاقة المدنية القديمة عشان الجديدة تشتغل
-    if(!s.layout2){
+    if(!s.layout3){
       if(s.bands) delete s.bands.madaniya;
-      s.layout2 = true;
+      s.layout3 = true;
       localStorage.setItem("idcheck_settings", JSON.stringify(s));
     }
     el("dataUrl").value = s.dataUrl || DEFAULT_DATA_URL;
@@ -722,8 +722,10 @@
     try{
       const w=await ensureDigitWorker();
       let number="";
-      for(const card of frames.slice(0,2)){
-        const crop=correctShadow(scaleToHeight(cropBand(card,"id"), 80));
+      // المحاولة التالتة من غير معالجة الظل، لأنها ساعات بتبهّت الأرقام
+      for(let k=0;k<3;k++){
+        const big=scaleToHeight(cropBand(frames[k%2],"id"), 130);
+        const crop= k<2 ? correctShadow(big) : big;
         number=parseNationalId((await w.recognize(crop)).data.text);
         if(id!==scanId) return;
         if(number) break;
@@ -800,7 +802,7 @@
       const frames = await captureBestCard(guideRect);
 
       await ensureWorker();
-      const crop = upscale(correctShadow(cropBand(frames[0], "name")), 3.0);
+      const crop = correctShadow(scaleToHeight(cropBand(frames[0], "name"), 320));
       const r1 = await worker.recognize(crop);
       const finalName = r1.data.text.split("\n").map(l=>l.trim()).filter(Boolean).join(" ").replace(/\s+/g," ").trim();
 
