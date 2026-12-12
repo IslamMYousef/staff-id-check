@@ -73,6 +73,8 @@
   .matchrow b{color:var(--text);font-weight:600;}
 
   dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:16px;padding:18px;width:min(92vw,460px);}
+  dialog.sheet{margin:auto auto 0;max-height:38vh;}
+  dialog.sheet::backdrop{background:transparent;}
   dialog label{display:block;font-size:13px;color:var(--muted);margin-top:12px;margin-bottom:6px;}
   dialog input[type=text],dialog input[type=url],dialog input[type=number]{width:100%;padding:11px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font-size:14px;}
   .row2{display:flex;gap:10px;}
@@ -150,7 +152,9 @@
 
   <div id="bandSettingsHost"></div>
 
-  <div class="hint">كل منطقة ليها تحكمها الخاص: من أعلى/لحد (الارتفاع)، ومن اليسار/لحد (العرض)، كلها نسبة % من إطار الكاميرا. منطقة الاسم بس هي اللي بتتقرا فعليًا — الباقي مرجعي.</div>
+  <button class="ghost" id="btnDefaults">↺ رجوع للافتراضي</button>
+
+  <div class="hint">المستطيل الكبير نسبته % من شاشة الكاميرا، والباقي نسبته % من المستطيل الكبير. التعديل بيتحفظ ويظهر على طول.</div>
 
   <div class="row2" style="margin-top:16px">
     <button class="ghost" id="btnCloseSettings">إغلاق</button>
@@ -181,17 +185,20 @@
   // each other. "name" is the only band actually used for OCR; "address"
   // and "id" are reference-only for now.
   const BAND_META = [
+    {key:"card",    label:"المستطيل الكبير (البطاقة)", color:"#2dd4bf"},
     {key:"name",    label:"منطقة الاسم",        color:"#f2b705"},
     {key:"address", label:"منطقة العنوان",       color:"#38bdf8"},
     {key:"id",      label:"منطقة الرقم القومي",  color:"#a78bfa"}
   ];
   const DEFAULT_BANDS = {
     madaniya: {
+      card:    {top:30, bottom:70, left:8, right:92},
       name:    {top:32, bottom:58, left:33, right:98},
       address: {top:59, bottom:79, left:5,  right:98},
       id:      {top:82, bottom:93, left:5,  right:98}
     },
     karnet: {
+      card:    {top:30, bottom:70, left:8, right:92},
       name:    {top:16, bottom:38, left:4,  right:96},
       address: {top:40, bottom:60, left:4,  right:96},
       id:      {top:62, bottom:80, left:4,  right:96}
@@ -205,7 +212,9 @@
   function getBand(type, bandKey){
     const s = getStoredSettings();
     const stored = s.bands && s.bands[type] && s.bands[type][bandKey];
-    return Object.assign({}, DEFAULT_BANDS[type][bandKey], stored||{});
+    const r = Object.assign({}, DEFAULT_BANDS[type][bandKey], stored||{});
+    const ok = Object.values(r).every(v=>v>=0 && v<=100) && r.bottom-r.top>=3 && r.right-r.left>=3;
+    return ok ? r : Object.assign({}, DEFAULT_BANDS[type][bandKey]);
   }
   function getBandsForType(type){
     const out = {};
@@ -265,7 +274,32 @@
   }
 
   // ---------- settings dialog ----------
-  el("btnSettings").onclick = ()=>{ renderBandSettingsUI(); el("settingsDialog").showModal(); };
+  el("btnSettings").onclick = ()=>{
+    renderBandSettingsUI();
+    // وانت في الكاميرا الإعدادات بتفتح تحت عشان تشوف المربعات وهي بتتحرك
+    el("settingsDialog").classList.toggle("sheet", el("scanner").style.display==="block");
+    window.scrollTo(0,0);
+    el("settingsDialog").showModal();
+  };
+  el("bandSettingsHost").addEventListener("input", ()=>{ saveSettings(); drawNameBands(); });
+
+  // ضغطتين للتأكيد، وبيرجّع نوع البطاقة المختار بس
+  let resetArmed = null;
+  el("btnDefaults").onclick = ()=>{
+    const b = el("btnDefaults");
+    if(!resetArmed){
+      b.textContent = "دوس تاني للتأكيد";
+      resetArmed = setTimeout(()=>{ resetArmed=null; b.textContent="↺ رجوع للافتراضي"; }, 3000);
+      return;
+    }
+    clearTimeout(resetArmed); resetArmed = null;
+    const s = getStoredSettings();
+    if(s.bands) delete s.bands[cardType];
+    localStorage.setItem("idcheck_settings", JSON.stringify(s));
+    renderBandSettingsUI(); drawNameBands();
+    b.textContent = "✓ رجع للافتراضي";
+    setTimeout(()=>{ b.textContent="↺ رجوع للافتراضي"; }, 1500);
+  };
   el("btnCloseSettings").onclick = ()=>{ saveSettings(); el("settingsDialog").close(); drawNameBands(); };
   el("btnSyncNow").onclick = async ()=>{
     saveSettings();
@@ -333,6 +367,9 @@
   function drawNameBands(){
     const host = el("nameBands");
     host.innerHTML = "";
+    const g = getBand(cardType, "card"), box = el("guideBox");
+    Object.assign(box.style, {position:"absolute", aspectRatio:"auto", top:g.top+"%", left:g.left+"%",
+      width:(g.right-g.left)+"%", height:(g.bottom-g.top)+"%"});
 
     // teal: the card body itself (same box as the guide outline, drawn a
     // touch inset so its dashed border is visible alongside the orange guide)
