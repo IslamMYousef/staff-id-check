@@ -345,7 +345,8 @@
       const name = typeof row === "string" ? row : (row.name || row.Name || "");
       const dept = typeof row === "object" ? (row.dept || "") : "";
       const remarks = typeof row === "object" ? (row.remarks || "") : "";
-      return { raw: name, norm: normalizeArabic(name), dept, remarks };
+      const ids = idsIn(row);
+      return { raw: name, norm: normalizeArabic(name), dept, remarks, ids };
     }).filter(x=>x.norm);
     listCache = items;
     localStorage.setItem("idcheck_list", JSON.stringify({ts:Date.now(), items}));
@@ -767,6 +768,46 @@
     return {g, w:c.width};
   }
 
+  function idsIn(row){
+    const values = typeof row === "object" && row ? Object.values(row) : [row];
+    return values.flatMap(v=>{
+      const t=String(v==null?"":v).replace(/[٠-٩]/g,ch=>ch.charCodeAt(0)-0x0660);
+      return (t.match(/\d(?:[ \-]?\d){13,}/g)||[]).map(x=>x.replace(/\D/g,"")).filter(x=>x.length===14);
+    });
+  }
+
+  let lastMatch = {best:null, score:0};
+
+  function setStatus(kind, text){
+    el("statusBox").className = "statusbox " + kind;
+    el("statusWord").textContent = text;
+  }
+
+  // القرار النهائي بعد قراءة الرقم
+  function applyIdDecision(number, sure){
+    const {best, score} = lastMatch;
+    const hit = number && listCache.find(x=>(x.ids||[]).includes(number));
+    if(hit){
+      setStatus("block", "⚠ الرقم القومي في القائمة — ممنوع الدخول");
+      el("matchRow").style.display="flex"; el("matchName").textContent=hit.raw;
+      const why=[hit.remarks, hit.dept].filter(Boolean).join(" — ");
+      el("reasonRow").style.display = why ? "flex" : "none";
+      el("matchReason").textContent = why;
+    } else if(score>=0.88){
+      // رقم متقري بثقة ومختلف = غالبًا تشابه أسماء. لو مش متقري، يفضل أحمر
+      if(sure && number && best.ids && best.ids.length) setStatus("review", "الاسم مطابق بس الرقم مختلف — راجع بنفسك");
+      else setStatus("block", "⚠ موجود بالقائمة — ممنوع الدخول");
+    } else if(score>=0.7){
+      setStatus("review", "تشابه قريب — يُفضّل مراجعة الهوية يدويًا");
+    } else if(!el("readName").textContent || el("readName").textContent.startsWith("(")){
+      setStatus("review", "الاسم ماتقراش — أعد التصوير");
+    } else if(!(number && sure) && listCache.some(x=>x.ids && x.ids.length)){
+      setStatus("review", "الاسم مش في القائمة بس الرقم ماتأكدش — أعد التصوير");
+    } else {
+      setStatus("clear", "✓ غير موجود بالقائمة");
+    }
+  }
+
   function parseNationalId(text){
     const latin=(text||"").replace(/[٠-٩]/g,ch=>ch.charCodeAt(0)-0x0660).replace(/\D/g,"");
     const m=latin.match(/^[23]\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])\d{7}$/);
@@ -800,6 +841,7 @@
     }
     out.dir = number ? "ltr" : "rtl";
     out.textContent = number ? number.replace(/\d/g,n=>"٠١٢٣٤٥٦٧٨٩"[n]) + (sure?"":" (راجعه)") : "مش واضح، أعد التصوير";
+    if(listCache.length) applyIdDecision(number, sure);
   }
 
   // بيفصل سطور الاسم حسب الحبر الغامق، ويقص كل سطر على قد كلامه
@@ -927,7 +969,10 @@
       if(settled) return; // watchdog already fired, don't double-handle
       settled = true;
       clearTimeout(watchdog);
+      lastMatch = {best, score};
       showResult(finalName, best, score, "", "");
+      // مانقولش "مسموح" قبل ما الرقم يتأكد
+      if(score<0.7 && listCache.some(x=>x.ids && x.ids.length)) setStatus("review", "استنى… بيتأكد من الرقم القومي");
       readDetails(frames, id); // النتيجة بتظهر فورًا، والرقم بعدها
     }catch(e){
       if(settled) return;
