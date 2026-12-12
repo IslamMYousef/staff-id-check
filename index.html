@@ -193,9 +193,9 @@
   const DEFAULT_BANDS = {
     madaniya: {
       card:    {top:30, bottom:70, left:8, right:92},
-      name:    {top:32, bottom:58, left:33, right:98},
-      address: {top:59, bottom:79, left:5,  right:98},
-      id:      {top:82, bottom:93, left:5,  right:98}
+      name:    {top:26, bottom:46, left:33, right:97},
+      address: {top:48, bottom:66, left:35, right:97},
+      id:      {top:77, bottom:89, left:42, right:97}
     },
     karnet: {
       card:    {top:30, bottom:70, left:8, right:92},
@@ -250,6 +250,12 @@
 
   function loadSettings(){
     const s = getStoredSettings();
+    // مرة واحدة: امسح أبعاد البطاقة المدنية القديمة عشان الجديدة تشتغل
+    if(!s.layout2){
+      if(s.bands) delete s.bands.madaniya;
+      s.layout2 = true;
+      localStorage.setItem("idcheck_settings", JSON.stringify(s));
+    }
     el("dataUrl").value = s.dataUrl || DEFAULT_DATA_URL;
     renderBandSettingsUI();
     const sync = JSON.parse(localStorage.getItem("idcheck_list")||"null");
