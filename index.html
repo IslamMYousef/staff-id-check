@@ -136,6 +136,11 @@
       <div class="matchrow" id="idNumberRow" style="display:none">
         <span>الرقم القومي</span><b id="readIdNumber">—</b>
       </div>
+      <div id="cropPreview" style="display:none;margin-top:12px">
+        <small>الجزء اللي البرنامج قرا منه:</small>
+        <img id="cropName" style="width:100%;margin-top:6px" alt="منطقة الاسم">
+        <img id="cropId" style="width:100%;margin-top:6px" alt="منطقة الرقم">
+      </div>
     </div>
     <button class="primary" id="btnAgain">مسح شخص تاني</button>
   </section>
@@ -191,8 +196,8 @@
   ];
   const DEFAULT_BANDS = {
     madaniya: {
-      card:    {top:28, bottom:72, left:4, right:96},
-      name:    {top:23, bottom:49, left:27, right:99},
+      card:    {top:30, bottom:70, left:8, right:92},
+      name:    {top:26, bottom:46, left:33, right:97},
       id:      {top:74, bottom:91, left:38, right:99}
     },
     karnet: {
@@ -248,9 +253,9 @@
   function loadSettings(){
     const s = getStoredSettings();
     // مرة واحدة: امسح أبعاد البطاقة المدنية القديمة عشان الجديدة تشتغل
-    if(!s.layout3){
+    if(!s.layout4){
       if(s.bands) delete s.bands.madaniya;
-      s.layout3 = true;
+      s.layout4 = true;
       localStorage.setItem("idcheck_settings", JSON.stringify(s));
     }
     el("dataUrl").value = s.dataUrl || DEFAULT_DATA_URL;
@@ -719,6 +724,9 @@
   async function readDetails(frames, id){
     const row=el("idNumberRow"), out=el("readIdNumber");
     row.style.display="flex"; out.textContent="جارٍ القراءة…";
+    el("cropName").src=cropBand(frames[0],"name").toDataURL("image/jpeg",0.8);
+    el("cropId").src=cropBand(frames[0],"id").toDataURL("image/jpeg",0.8);
+    el("cropPreview").style.display="block";
     try{
       const w=await ensureDigitWorker();
       let number="";
@@ -802,7 +810,7 @@
       const frames = await captureBestCard(guideRect);
 
       await ensureWorker();
-      const crop = correctShadow(scaleToHeight(cropBand(frames[0], "name"), 320));
+      const crop = upscale(correctShadow(cropBand(frames[0], "name")), 3.0);
       const r1 = await worker.recognize(crop);
       const finalName = r1.data.text.split("\n").map(l=>l.trim()).filter(Boolean).join(" ").replace(/\s+/g," ").trim();
 
@@ -854,6 +862,8 @@
       irow.style.display="none";
     }
     const box = el("statusBox"), word = el("statusWord"), mrow = el("matchRow");
+    el("reasonRow").style.display="none";
+    el("cropPreview").style.display="none";
     if(!name){
       box.className="statusbox review";
       word.textContent = "⟲ تعذّرت القراءة — أعد المحاولة بإضاءة أفضل";
