@@ -127,6 +127,9 @@
       <div class="matchrow" id="reasonRow" style="display:none">
         <span>السبب / القسم</span><b id="matchReason">—</b>
       </div>
+      <div class="matchrow" id="addressRow" style="display:none">
+        <span>العنوان</span><b id="readAddress">—</b>
+      </div>
     </div>
     <button class="primary" id="btnAgain">مسح شخص تاني</button>
   </section>
@@ -657,12 +660,24 @@
       const lines = r1.data.text.split("\n").map(l=>l.trim()).filter(l=>l.length>0);
       const finalName = lines.join(" ").replace(/\s+/g," ").trim();
 
+      // address: second OCR pass on its own band, read right after the name
+      // from the SAME captured instant/alignment (no extra re-stabilizing)
+      let finalAddress = "";
+      try{
+        const addrRegion = getBand(cardType, "address");
+        let addrCrop = cropRegionToCanvas(video, guideRect, addrRegion);
+        addrCrop = correctShadow(addrCrop);
+        addrCrop = upscale(addrCrop, 2.5);
+        const r2 = await worker.recognize(addrCrop);
+        finalAddress = r2.data.text.split("\n").map(l=>l.trim()).filter(l=>l.length>0).join("، ");
+      }catch(e){ /* address is best-effort — never block the name result on it */ }
+
       const normName = normalizeArabic(finalName);
       const {best, score} = matchAgainstList(normName);
       if(settled) return; // watchdog already fired, don't double-handle
       settled = true;
       clearTimeout(watchdog);
-      showResult(finalName, best, score);
+      showResult(finalName, best, score, finalAddress);
     }catch(e){
       if(settled) return;
       settled = true;
@@ -683,12 +698,19 @@
     img.style.display = "block";
   }
 
-  function showResult(name, best, score){
+  function showResult(name, best, score, address){
     busy = false;
     if(stream) stream.getTracks().forEach(t=>t.stop());
     el("scanner").style.display="none";
     el("result").style.display="block";
     el("readName").textContent = name || "(تعذّرت القراءة)";
+    const arow = el("addressRow");
+    if(address && address.trim()){
+      arow.style.display="flex";
+      el("readAddress").textContent = address.trim();
+    } else {
+      arow.style.display="none";
+    }
     const box = el("statusBox"), word = el("statusWord"), mrow = el("matchRow");
     if(!name){
       box.className="statusbox review";
