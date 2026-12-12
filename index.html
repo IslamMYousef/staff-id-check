@@ -130,6 +130,9 @@
       <div class="matchrow" id="addressRow" style="display:none">
         <span>العنوان</span><b id="readAddress">—</b>
       </div>
+      <div class="matchrow" id="idNumberRow" style="display:none">
+        <span>الرقم القومي</span><b id="readIdNumber">—</b>
+      </div>
     </div>
     <button class="primary" id="btnAgain">مسح شخص تاني</button>
   </section>
@@ -571,17 +574,19 @@
     return c;
   }
 
+  let ARABIC_WL = " ";
+  for(let c=0x0621;c<=0x064A;c++) ARABIC_WL += String.fromCharCode(c);
+  const DIGITS_WL = "٠١٢٣٤٥٦٧٨٩0123456789 /-";
+
   async function ensureWorker(){
     if(worker) return worker;
     worker = await Tesseract.createWorker("ara");
     // PSM 4 = single column of text of variable sizes — handles a tiny label
     // line sitting right above a much larger name line far better than PSM 6,
     // which was mixing their reading order up.
-    let arabicWhitelist = " ";
-    for(let c=0x0621;c<=0x064A;c++) arabicWhitelist += String.fromCharCode(c);
     await worker.setParameters({
       tessedit_pageseg_mode: "4",
-      tessedit_char_whitelist: arabicWhitelist
+      tessedit_char_whitelist: ARABIC_WL
     });
     return worker;
   }
@@ -653,6 +658,7 @@
       showFreezeFrame(guideRect);
 
       await ensureWorker();
+      await worker.setParameters({tessedit_char_whitelist: ARABIC_WL}); // reset in case a prior scan left digit mode on
       let crop = await captureSharpestFrame(guideRect, regions[0]);
       crop = correctShadow(crop);
       crop = upscale(crop, 3.0);
@@ -672,12 +678,26 @@
         finalAddress = r2.data.text.split("\n").map(l=>l.trim()).filter(l=>l.length>0).join("، ");
       }catch(e){ /* address is best-effort — never block the name result on it */ }
 
+      // ID number: third OCR pass on its own band, switched to a digits-only
+      // whitelist (letters whitelist would block every digit otherwise)
+      let finalIdNumber = "";
+      try{
+        const idRegion = getBand(cardType, "id");
+        let idCrop = cropRegionToCanvas(video, guideRect, idRegion);
+        idCrop = correctShadow(idCrop);
+        idCrop = upscale(idCrop, 2.5);
+        await worker.setParameters({tessedit_char_whitelist: DIGITS_WL});
+        const r3 = await worker.recognize(idCrop);
+        finalIdNumber = r3.data.text.split("\n").map(l=>l.trim()).filter(l=>l.length>0).join(" ");
+        await worker.setParameters({tessedit_char_whitelist: ARABIC_WL}); // restore for next scan
+      }catch(e){ /* ID number is best-effort too */ }
+
       const normName = normalizeArabic(finalName);
       const {best, score} = matchAgainstList(normName);
       if(settled) return; // watchdog already fired, don't double-handle
       settled = true;
       clearTimeout(watchdog);
-      showResult(finalName, best, score, finalAddress);
+      showResult(finalName, best, score, finalAddress, finalIdNumber);
     }catch(e){
       if(settled) return;
       settled = true;
@@ -698,7 +718,7 @@
     img.style.display = "block";
   }
 
-  function showResult(name, best, score, address){
+  function showResult(name, best, score, address, idNumber){
     busy = false;
     if(stream) stream.getTracks().forEach(t=>t.stop());
     el("scanner").style.display="none";
@@ -710,6 +730,13 @@
       el("readAddress").textContent = address.trim();
     } else {
       arow.style.display="none";
+    }
+    const irow = el("idNumberRow");
+    if(idNumber && idNumber.trim()){
+      irow.style.display="flex";
+      el("readIdNumber").textContent = idNumber.trim();
+    } else {
+      irow.style.display="none";
     }
     const box = el("statusBox"), word = el("statusWord"), mrow = el("matchRow");
     if(!name){
