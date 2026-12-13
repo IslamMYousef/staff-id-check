@@ -1,12 +1,25 @@
-// قفل الموقع كله بكلمة سر. الكلمة بتتحط في Cloudflare باسم APP_PASS مش هنا
+// الجهاز بيتفعّل مرة واحدة برابط فيه المفتاح، وبعدها الموقع بيفتح على طول
 export async function onRequest({ request, env, next }) {
-  const sent = request.headers.get("authorization") || "";
-  if (env.APP_PASS && sent.startsWith("Basic ")) {
-    const pass = atob(sent.slice(6)).split(":").slice(1).join(":");
-    if (pass === env.APP_PASS) return next();
+  const url = new URL(request.url);
+  const secret = env.APP_PASS;
+
+  if (secret && url.searchParams.get("key") === secret) {
+    url.searchParams.delete("key");
+    return new Response(null, {
+      status: 302,
+      headers: {
+        "location": url.toString(),
+        "set-cookie": `gate=${encodeURIComponent(secret)}; Path=/; Max-Age=34560000; Secure; HttpOnly; SameSite=Lax`,
+        "cache-control": "no-store"
+      }
+    });
   }
-  return new Response("Unauthorized", {
-    status: 401,
-    headers: { "www-authenticate": 'Basic realm="Security"', "cache-control": "no-store" }
+
+  const cookies = (request.headers.get("cookie") || "").split(";").map(c => c.trim());
+  if (secret && cookies.includes("gate=" + encodeURIComponent(secret))) return next();
+
+  return new Response("الجهاز ده مش مفعّل. اطلب رابط التفعيل من مسؤول الأمن.", {
+    status: 403,
+    headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }
   });
 }
