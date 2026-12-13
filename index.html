@@ -212,8 +212,8 @@
     },
     karnet: {
       card:    {top:30, bottom:70, left:8, right:92},
-      name:    {top:16, bottom:38, left:4,  right:96},
-      id:      {top:62, bottom:80, left:4,  right:96}
+      name:    {top:17, bottom:27, left:33, right:79},
+      id:      {top:76, bottom:86, left:33, right:79}
     }
   };
   const CARD_TYPE_LABEL = {madaniya:"البطاقة المدنية", karnet:"كارنيه إلكتروني"};
@@ -836,7 +836,19 @@
     el("cropPreview").style.display="block";
     // مانعرضش الرقم على إنه مؤكد إلا لو قراءتين طلعوا زي بعض
     const seen={}; let number="", sure=false;
-    for(const card of frames.slice(0,4)){
+    if(cardType==="karnet"){
+      try{
+        const lw=await ensureLatinWorker();
+        for(const card of frames.slice(0,3)){
+          const n=parseNationalId((await lw.recognize(scaleToHeight(cropBand(card,"id"),120))).data.text);
+          if(id!==scanId) return;
+          if(!n) continue;
+          seen[n]=(seen[n]||0)+1;
+          if(!number || seen[n]>seen[number]) number=n;
+          if(seen[n]>=2){ sure=true; break; }
+        }
+      }catch(e){}
+    } else for(const card of frames.slice(0,4)){
       const {g,w}=grayOf(cropBand(card,"id"));
       for(const k of [0.75,0.65,0.7,0.55]){
         const n=parseNationalId(readDigits(g,w,k));
@@ -883,7 +895,27 @@
     });
   }
 
+  // أرقام الكارنيه إنجليزي، فليها قارئ منفصل
+  let latinPromise = null;
+  function ensureLatinWorker(){
+    if(!latinPromise){
+      latinPromise = (async ()=>{
+        const w = await Tesseract.createWorker("eng");
+        await w.setParameters({tessedit_pageseg_mode:"7", tessedit_char_whitelist:"0123456789"});
+        return w;
+      })();
+      latinPromise.catch(()=>{ latinPromise = null; });
+    }
+    return latinPromise;
+  }
+
   async function readName(crop){
+    if(cardType==="karnet"){
+      // الاسم هنا سطر واحد
+      await worker.setParameters({tessedit_pageseg_mode:"7"});
+      try{ return (await worker.recognize(crop)).data.text; }
+      finally{ await worker.setParameters({tessedit_pageseg_mode:"4"}); }
+    }
     const lines = cardType==="madaniya" ? splitNameLines(crop) : null;
     if(!lines) return (await worker.recognize(crop)).data.text;
     await worker.setParameters({tessedit_pageseg_mode:"7"});
@@ -1072,6 +1104,15 @@
   }
 
   loadSettings();
+  ensureLatinWorker().catch(()=>{}); // يتحمّل بدري عشان يشتغل أوفلاين
+  {
+    const st = getStoredSettings();
+    if(!st.karnet5){
+      if(st.bands) delete st.bands.karnet;
+      st.karnet5 = true;
+      localStorage.setItem("idcheck_settings", JSON.stringify(st));
+    }
+  }
   el("brandLogo").src = document.querySelector('link[rel="icon"]').href;
   drawNameBands();
   // حدّث القائمة كل ما البرنامج يفتح وفيه نت (النسخة المحفوظة القديمة ممكن مافيهاش الأرقام)
